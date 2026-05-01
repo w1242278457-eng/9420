@@ -2,11 +2,12 @@
 import type { ConnectionInfo } from '../stores/connections.store';
 import { computed, defineAsyncComponent, type PropType, type Component, ref, watch, onMounted, onBeforeUnmount, nextTick, type CSSProperties } from 'vue'; // Added onBeforeUnmount, nextTick and CSSProperties
 import { useI18n } from 'vue-i18n';
-import { useWorkspaceEventSubscriber, useWorkspaceEventOff } from '../composables/workspaceEvents';
+import { useWorkspaceEventEmitter, useWorkspaceEventSubscriber, useWorkspaceEventOff } from '../composables/workspaceEvents';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import { Splitpanes, Pane } from 'splitpanes';
 import { useLayoutStore, type LayoutNode, type PaneName } from '../stores/layout.store';
 import { useSessionStore } from '../stores/session.store';
+import { useConnectionsStore } from '../stores/connections.store';
 import { useFileEditorStore } from '../stores/fileEditor.store'; 
 import { useSettingsStore } from '../stores/settings.store';
 import { useAppearanceStore } from '../stores/appearance.store'; // +++ Import appearance store +++
@@ -51,9 +52,11 @@ const props = defineProps({
 
 const layoutStore = useLayoutStore();
 const sessionStore = useSessionStore();
+const connectionsStore = useConnectionsStore();
 const fileEditorStore = useFileEditorStore(); 
 const settingsStore = useSettingsStore(); 
 const { t } = useI18n();
+const emitWorkspaceEvent = useWorkspaceEventEmitter();
 const subscribeToWorkspaceEvent = useWorkspaceEventSubscriber();
 const unsubscribeFromWorkspaceEvent = useWorkspaceEventOff();
 
@@ -364,6 +367,24 @@ const getIconClasses = (paneName: PaneName): string[] => {
   }
 };
 
+// --- 断线状态 Overlay 处理函数 ---
+const handleReconnectSession = (sessionState: any) => {
+  console.log(`[LayoutRenderer] Reconnect requested for session: ${sessionState.sessionId}, connectionId: ${sessionState.connectionId}`);
+  
+  const connectionInfo = connectionsStore.connections.find(c => c.id === Number(sessionState.connectionId));
+  if (!connectionInfo) {
+    console.error(`[LayoutRenderer] handleReconnectSession: 未找到 ID 为 ${sessionState.connectionId} 的连接信息。`);
+    return;
+  }
+
+  // 调用 sessionStore.handleConnectRequest 来处理重连
+  sessionStore.handleConnectRequest(connectionInfo);
+};
+
+const handleCloseDisconnectedSession = (sessionState: SessionState) => {
+  console.log(`[LayoutRenderer] Close disconnected session requested: ${sessionState.sessionId}`);
+  emitWorkspaceEvent('session:close', { sessionId: sessionState.sessionId });
+};
 
 // --- Sidebar Resize Logic ---
 onMounted(() => {
@@ -587,6 +608,41 @@ onBeforeUnmount(() => {
                                        :options="{}"
                                    />
                                </keep-alive>
+                               
+                               <!-- Disconnection Overlay - 只在会话断开且为活动会话时显示 -->
+                               <div
+                                   v-if="sessionId === activeSessionId && 
+                                        (sessionState.wsManager.connectionStatus.value === 'disconnected' || 
+                                         sessionState.wsManager.connectionStatus.value === 'error')"
+                                   class="absolute inset-0 flex items-center justify-center bg-background/90 backdrop-blur-sm z-50"
+                               >
+                                   <div class="flex flex-col items-center justify-center p-8 text-center max-w-md">
+                                       <div class="w-20 h-20 mb-6 rounded-full bg-red-500/20 flex items-center justify-center">
+                                           <i class="fas fa-plug text-4xl text-red-400"></i>
+                                       </div>
+                                       <h3 class="text-xl font-semibold text-foreground mb-2">
+                                           {{ $t('workspace.terminal.disconnectedTitle', '连接已断开') }}
+                                       </h3>
+                                       <p class="text-text-secondary text-sm mb-6">
+                                           {{ sessionState.wsManager.statusMessage.value || $t('workspace.terminal.disconnectedMessage', 'SSH 连接已断开，请尝试重新连接') }}
+                                       </p>
+                                       <div class="flex gap-3">
+                                           <button
+                                               class="px-6 py-2.5 bg-primary text-white rounded-lg font-medium hover:bg-primary-dark transition-colors duration-200 flex items-center gap-2 shadow-md"
+                                               @click="handleReconnectSession(sessionState)"
+                                           >
+                                               <i class="fas fa-redo"></i>
+                                               {{ $t('workspace.terminal.reconnectButton', '重新连接') }}
+                                           </button>
+                                           <button
+                                               class="px-6 py-2.5 bg-background text-text-secondary border border-border rounded-lg font-medium hover:bg-header hover:text-foreground transition-colors duration-200"
+                                               @click="handleCloseDisconnectedSession(sessionState)"
+                                           >
+                                               {{ $t('workspace.terminal.closeTab', '关闭标签页') }}
+                                           </button>
+                                       </div>
+                                   </div>
+                               </div>
                            </template>
                        </template>
                        <!-- Placeholder -->
