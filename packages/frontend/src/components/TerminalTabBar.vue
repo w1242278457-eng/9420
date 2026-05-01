@@ -196,6 +196,27 @@ const handleContextMenuAction = (payload: { action: string; targetId: string | n
   // closeContextMenu(); // TabBarContextMenu 内部点击后会触发 close 事件
 };
 
+// 处理会话重新连接请求
+const handleReconnectSession = (session: { sessionId: string; connectionId: string; connectionName: string; status: string; isMarkedForSuspend?: boolean }) => {
+  console.log(`[TabBar] Reconnect requested for session: ${session.sessionId}, connectionId: ${session.connectionId}`);
+  
+  // 从 connectionsStore 获取连接信息
+  const connectionInfo = connectionsStore.connections.find(c => c.id === Number(session.connectionId));
+  if (!connectionInfo) {
+    console.error(`[TabBar] handleReconnectSession: 未找到 ID 为 ${session.connectionId} 的连接信息。`);
+    return;
+  }
+
+  // 先激活该会话
+  if (session.sessionId !== props.activeSessionId) {
+    emitWorkspaceEvent('session:activate', { sessionId: session.sessionId });
+  }
+
+  // 调用 sessionStore.handleConnectRequest 来处理重连
+  // 这个函数内部会检查会话状态，如果已断开则进行重连
+  sessionStore.handleConnectRequest(connectionInfo);
+};
+
 // 计算右键菜单项
 const contextMenuItems = computed(() => {
   const items = [];
@@ -431,7 +452,8 @@ onBeforeUnmount(() => {
           <li
             :key="session.sessionId"
             :class="['flex items-center px-3 h-full cursor-pointer border-r border-border transition-colors duration-150 relative group',
-                     session.sessionId === activeSessionId ? 'bg-background text-foreground' : 'bg-header text-text-secondary hover:bg-border']"
+                     session.sessionId === activeSessionId ? 'bg-background text-foreground' : 'bg-header text-text-secondary hover:bg-border',
+                     (session.status === 'disconnected' || session.status === 'error') ? 'ring-1 ring-red-400/50' : '']"
             @click="activateSession(session.sessionId)"
             @contextmenu.prevent="showContextMenu($event, session.sessionId)"
             @touchstart="handleTouchStart($event, session.sessionId)"
@@ -439,13 +461,29 @@ onBeforeUnmount(() => {
             @dragstart="handleDragStart"
             :title="session.connectionName"
         >
-          <!-- Status dot -->
-          <span :class="['w-2 h-2 rounded-full mr-2 flex-shrink-0',
-                         session.isMarkedForSuspend ? 'bg-blue-500' : // +++ 如果已标记待挂起，则为蓝色 +++
-                         session.status === 'connected' ? 'bg-green-500' :
-                         session.status === 'connecting' ? 'bg-yellow-500 animate-pulse' :
-                         session.status === 'disconnected' ? 'bg-red-500' : 'bg-gray-400']"></span>
+          <!-- Status indicator with reconnect button for disconnected sessions -->
+          <div class="flex items-center mr-2">
+            <span :class="['w-2 h-2 rounded-full flex-shrink-0',
+                           session.isMarkedForSuspend ? 'bg-blue-500' : // 已标记待挂起为蓝色
+                           session.status === 'connected' ? 'bg-green-500' :
+                           session.status === 'connecting' ? 'bg-yellow-500 animate-pulse' :
+                           session.status === 'disconnected' ? 'bg-red-500' :
+                           session.status === 'error' ? 'bg-red-600' : 'bg-gray-400']"></span>
+          </div>
+          
           <span class="truncate text-sm" style="transform: translateY(-1px);">{{ session.connectionName }}</span>
+          
+          <!-- Reconnect button for disconnected/error sessions - Always visible and prominent -->
+          <button
+            v-if="session.status === 'disconnected' || session.status === 'error'"
+            class="ml-2 px-2 py-0.5 text-xs font-medium rounded border border-red-500/50 bg-red-500/20 text-red-400 hover:bg-red-500/30 hover:text-red-300 hover:border-red-400 transition-all duration-150 flex-shrink-0 flex items-center gap-1 animate-pulse"
+            @click.stop="handleReconnectSession(session)"
+            :title="t('tabs.reconnectTooltip', '重新连接')"
+          >
+            <i class="fas fa-link text-xs"></i>
+            <span class="hidden sm:inline font-semibold">{{ t('tabs.reconnect', '重连') }}</span>
+          </button>
+          
           <button class="ml-2 p-0.5 rounded-full text-text-secondary hover:bg-border hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity duration-150"
                   :class="{'text-foreground hover:bg-header': session.sessionId === activeSessionId}"
                   @click="closeSession($event, session.sessionId)" :title="$t('tabs.closeTabTooltip')">
