@@ -157,22 +157,20 @@ const componentProps = computed(() => {
       // 仅当有活动会话时才返回实际 props，否则返回空对象
       if (!currentActiveSession) return {};
       // 传递 instanceId (使用布局节点的 ID), sessionId, dbConnectionId
-      // 移除 sftpManager 和 wsDeps
+      // +++ 重要：确保 sessionId 和 wsDeps 来自同一个 session (currentActiveSession) +++
       // +++ 提供 instanceId 的备用值 +++
-      const instanceId = props.layoutNode.id || `fm-main-${props.activeSessionId ?? 'unknown'}`;
+      const instanceId = props.layoutNode.id || `fm-main-${currentActiveSession.sessionId ?? 'unknown'}`;
       return {
-         sessionId: props.activeSessionId ?? '', // 确保 sessionId 不为 null
+         sessionId: currentActiveSession.sessionId ?? '', // 使用 currentActiveSession 的 sessionId，确保与 wsDeps 一致
          instanceId: instanceId, // 使用计算出的 instanceId (包含备用值)
          dbConnectionId: currentActiveSession.connectionId,
-         // sftpManager: currentActiveSession.sftpManager, // 移除 sftpManager，因为它现在由 FileManager 内部管理
-         wsDeps: { // 恢复 wsDeps
+         wsDeps: {
            sendMessage: currentActiveSession.wsManager.sendMessage,
            onMessage: currentActiveSession.wsManager.onMessage,
-           isConnected: currentActiveSession.wsManager.isConnected, // 恢复 isConnected
-           isSftpReady: currentActiveSession.wsManager.isSftpReady // 恢复 isSftpReady
+           isConnected: currentActiveSession.wsManager.isConnected,
+           isSftpReady: currentActiveSession.wsManager.isSftpReady
          },
-         class: 'pane-content', // class 可以保留，或者在模板中处理
-         // FileManager 可能也需要转发事件，例如文件操作相关的，暂时省略
+         class: 'pane-content',
       };
     case 'statusMonitor':
        // 始终渲染，传递 activeSessionId

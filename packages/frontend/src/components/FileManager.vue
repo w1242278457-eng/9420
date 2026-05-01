@@ -720,6 +720,11 @@ const handleCut = () => {
 };
 
 const handlePaste = () => {
+    if (!props.wsDeps.isConnected.value) {
+        console.warn(`[FileManager ${props.sessionId}-${props.instanceId}] Cannot paste: Not connected.`);
+        uiNotificationsStore.showWarning(t('fileManager.errors.notConnected', '连接已断开，请重新连接后重试'));
+        return;
+    }
     if (!currentSftpManager.value || !clipboardState.value.hasContent || clipboardSourcePaths.value.length === 0) return;
     const manager = currentSftpManager.value;
     const destinationDir = manager.currentPath.value;
@@ -753,7 +758,14 @@ const handlePaste = () => {
 
 
 // --- 文件上传触发器 (定义在此处，供 Composable 使用) ---
-const triggerFileUpload = () => { fileInputRef.value?.click(); };
+const triggerFileUpload = () => {
+    if (!props.wsDeps.isConnected.value) {
+        console.warn(`[FileManager ${props.sessionId}-${props.instanceId}] Cannot upload: Not connected.`);
+        uiNotificationsStore.showWarning(t('fileManager.errors.notConnected', '连接已断开，请重新连接后重试'));
+        return;
+    }
+    fileInputRef.value?.click();
+};
 
 // --- 下载触发器 (定义在此处，供 Composable 使用) ---
 const triggerDownload = (items: FileListItem[]) => { // 修改：接受 FileListItem 数组
