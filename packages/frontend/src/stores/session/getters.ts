@@ -39,6 +39,7 @@ export const sessionTabsWithStatus = computed((): SessionTabInfoWithStatus[] => 
       })
       .map(session => ({
         sessionId: session.sessionId,
+        connectionId: session.connectionId,
         connectionName: session.connectionName,
         status: session.wsManager.connectionStatus.value, // 从 wsManager 获取状态
         isMarkedForSuspend: session.isMarkedForSuspend,
@@ -49,6 +50,7 @@ export const sessionTabsWithStatus = computed((): SessionTabInfoWithStatus[] => 
       .sort((a, b) => a.createdAt - b.createdAt)
       .map(session => ({
         sessionId: session.sessionId,
+        connectionId: session.connectionId,
         connectionName: session.connectionName,
         status: session.wsManager.connectionStatus.value, // 从 wsManager 获取状态
         isMarkedForSuspend: session.isMarkedForSuspend,

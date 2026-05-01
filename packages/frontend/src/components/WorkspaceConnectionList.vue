@@ -33,6 +33,18 @@ const { connections, isLoading: connectionsLoading, error: connectionsError } = 
 const { tags, isLoading: tagsLoading, error: tagsError } = storeToRefs(tagsStore);
 const { showConnectionTagsBoolean } = storeToRefs(settingsStore); // 获取设置项
 
+// SSH 挂起会话相关状态
+const { suspendedSshSessions, isLoadingSuspendedSessions } = storeToRefs(sessionStore);
+
+// 挂起会话分组展开状态
+const expandedSuspendedSessions = ref(true);
+
+// 处理恢复挂起会话
+const handleResumeSuspendedSession = async (suspendSessionId: string) => {
+  console.log(`[WkspConnList] Resuming suspended session: ${suspendSessionId}`);
+  await sessionStore.resumeSshSession(suspendSessionId);
+};
+
 // 搜索词
 const searchTerm = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null); // 搜索输入框的 ref
@@ -798,6 +810,91 @@ const cancelEditingTag = () => {
         >
           <i class="fas fa-plus text-white"></i>
         </button>
+      </div>
+
+      <!-- Suspended SSH Sessions Section -->
+      <div v-if="suspendedSshSessions.length > 0" class="border-b border-border/50">
+        <!-- Suspended Sessions Header -->
+        <div
+          class="flex items-center px-3 py-2 cursor-pointer hover:bg-header/50 transition-colors duration-150"
+          @click="expandedSuspendedSessions = !expandedSuspendedSessions"
+        >
+          <i
+            :class="['fas', expandedSuspendedSessions ? 'fa-chevron-down' : 'fa-chevron-right', 'mr-2 w-4 text-center text-text-secondary']"
+          ></i>
+          <span class="text-sm font-medium text-text-secondary">
+            {{ t('workspaceConnectionList.suspendedSessions', '挂起的会话') }}
+            <span class="ml-1 px-1.5 py-0.5 text-xs bg-blue-500/20 text-blue-400 rounded-full">
+              {{ suspendedSshSessions.length }}
+            </span>
+          </span>
+        </div>
+        
+        <!-- Suspended Sessions List -->
+        <div v-show="expandedSuspendedSessions" class="pb-1">
+          <div
+            v-for="session in suspendedSshSessions"
+            :key="session.suspendSessionId"
+            class="group mx-2 my-0.5 py-2 px-3 flex items-center rounded-md hover:bg-primary/10 transition-colors duration-150"
+          >
+            <!-- Status Indicator -->
+            <div class="flex items-center mr-2">
+              <span
+                :class="['w-2 h-2 rounded-full flex-shrink-0',
+                  session.backendSshStatus === 'hanging' ? 'bg-blue-500' :
+                  session.backendSshStatus === 'disconnected_by_backend' ? 'bg-orange-500' : 'bg-gray-400']"
+                :title="session.backendSshStatus === 'hanging' 
+                  ? t('workspaceConnectionList.sessionActive', '会话仍活跃') 
+                  : t('workspaceConnectionList.sessionDisconnected', '会话已断开')"
+              ></span>
+            </div>
+            
+            <!-- Session Info -->
+            <div class="flex-grow min-w-0">
+              <div class="flex items-center">
+                <i class="fas fa-pause-circle mr-2 text-blue-400"></i>
+                <span class="text-sm font-medium text-foreground truncate">
+                  {{ session.customSuspendName || session.connectionName }}
+                </span>
+              </div>
+              <div class="flex items-center mt-0.5 ml-6 text-xs text-text-secondary">
+                <span
+                  :class="session.backendSshStatus === 'hanging' ? 'text-blue-400' : 'text-orange-400'"
+                >
+                  {{ session.backendSshStatus === 'hanging' 
+                    ? t('workspaceConnectionList.statusActive', '活跃') 
+                    : t('workspaceConnectionList.statusDisconnected', '已断开') }}
+                </span>
+                <span class="mx-1">•</span>
+                <span class="truncate">
+                  {{ new Date(session.suspendStartTime).toLocaleString() }}
+                </span>
+              </div>
+            </div>
+            
+            <!-- Resume Button - Always visible for all suspended sessions -->
+            <button
+              class="ml-2 px-3 py-1 text-xs font-medium rounded border transition-all duration-150 flex items-center gap-1"
+              :class="session.backendSshStatus === 'hanging' 
+                ? 'border-blue-500/50 bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 hover:text-blue-300 hover:border-blue-400' 
+                : 'border-orange-500/50 bg-orange-500/20 text-orange-400 hover:bg-orange-500/30 hover:text-orange-300 hover:border-orange-400'"
+              @click.stop="handleResumeSuspendedSession(session.suspendSessionId)"
+              :title="session.backendSshStatus === 'hanging' 
+                ? t('workspaceConnectionList.resumeActiveSession', '恢复活跃会话') 
+                : t('workspaceConnectionList.resumeDisconnectedSession', '恢复已断开的会话（需重新连接）')"
+            >
+              <i 
+                class="text-xs"
+                :class="session.backendSshStatus === 'hanging' ? 'fas fa-play' : 'fas fa-sync-alt'"
+              ></i>
+              <span class="font-semibold">
+                {{ session.backendSshStatus === 'hanging' 
+                  ? t('workspaceConnectionList.resume', '恢复') 
+                  : t('workspaceConnectionList.reconnect', '重连') }}
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- Connection List Area -->

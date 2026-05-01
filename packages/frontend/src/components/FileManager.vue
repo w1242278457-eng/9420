@@ -7,6 +7,7 @@ import { createSftpActionsManager, type WebSocketDependencies } from '../composa
 import { useFileUploader } from '../composables/useFileUploader';
 import { useFileEditorStore, type FileInfo } from '../stores/fileEditor.store';
 import { useSessionStore } from '../stores/session.store';
+import { useConnectionsStore } from '../stores/connections.store';
 import { useSettingsStore } from '../stores/settings.store';
 import { useFocusSwitcherStore } from '../stores/focusSwitcher.store';
 import { useFileManagerContextMenu, type ClipboardState, type CompressFormat } from '../composables/file-manager/useFileManagerContextMenu';
@@ -100,10 +101,23 @@ const {
 // 实例化其他 Stores
 const fileEditorStore = useFileEditorStore(); // 实例化 File Editor Store
 // const sessionStore = useSessionStore(); // 已在上面实例化
+const connectionsStore = useConnectionsStore(); // 实例化 Connections Store
 const settingsStore = useSettingsStore(); // +++ 实例化 Settings Store +++
 const focusSwitcherStore = useFocusSwitcherStore(); // +++ 实例化焦点切换 Store +++
 const pathHistoryStore = usePathHistoryStore(); // +++ 实例化 PathHistoryStore +++
 const uiNotificationsStore = useUiNotificationsStore(); // +++ 实例化通知 store +++
+
+// 重连函数 - 用于断线状态横幅中的重连按钮
+const handleReconnectFromFileManager = () => {
+  const connectionInfo = connectionsStore.connections.find(c => c.id === Number(props.dbConnectionId));
+  if (connectionInfo) {
+    console.log(`[FileManager ${props.sessionId}-${props.instanceId}] Attempting reconnect for connection: ${props.dbConnectionId}`);
+    sessionStore.handleConnectRequest(connectionInfo);
+  } else {
+    console.error(`[FileManager ${props.sessionId}-${props.instanceId}] Cannot find connection info for ID: ${props.dbConnectionId}`);
+    uiNotificationsStore.showError(t('fileManager.errors.connectionNotFound', '无法找到连接信息，请尝试从标签页重新连接'));
+  }
+};
  
  // 从 Settings Store 获取共享设置
 const {
@@ -706,6 +720,11 @@ const handleCut = () => {
 };
 
 const handlePaste = () => {
+    if (!props.wsDeps.isConnected.value) {
+        console.warn(`[FileManager ${props.sessionId}-${props.instanceId}] Cannot paste: Not connected.`);
+        uiNotificationsStore.showWarning(t('fileManager.errors.notConnected', '连接已断开，请重新连接后重试'));
+        return;
+    }
     if (!currentSftpManager.value || !clipboardState.value.hasContent || clipboardSourcePaths.value.length === 0) return;
     const manager = currentSftpManager.value;
     const destinationDir = manager.currentPath.value;
@@ -739,7 +758,14 @@ const handlePaste = () => {
 
 
 // --- 文件上传触发器 (定义在此处，供 Composable 使用) ---
-const triggerFileUpload = () => { fileInputRef.value?.click(); };
+const triggerFileUpload = () => {
+    if (!props.wsDeps.isConnected.value) {
+        console.warn(`[FileManager ${props.sessionId}-${props.instanceId}] Cannot upload: Not connected.`);
+        uiNotificationsStore.showWarning(t('fileManager.errors.notConnected', '连接已断开，请重新连接后重试'));
+        return;
+    }
+    fileInputRef.value?.click();
+};
 
 // --- 下载触发器 (定义在此处，供 Composable 使用) ---
 const triggerDownload = (items: FileListItem[]) => { // 修改：接受 FileListItem 数组
@@ -1833,6 +1859,33 @@ const handleOpenEditorClick = () => {
          </div>
      </div>
 
+    <!-- Disconnected Status Banner - Enhanced with reconnect button -->
+    <div
+      v-if="!props.wsDeps.isConnected.value"
+      class="flex items-center justify-between px-4 py-3 bg-red-500/15 border-y-2 border-red-500/40 flex-shrink-0 animate-pulse"
+    >
+      <div class="flex items-center gap-3 text-red-400">
+        <div class="flex items-center justify-center w-8 h-8 rounded-full bg-red-500/20">
+          <i class="fas fa-unlink text-base"></i>
+        </div>
+        <div class="flex flex-col">
+          <span class="text-sm font-semibold">
+            {{ t('fileManager.disconnected', '连接已断开') }}
+          </span>
+          <span class="text-xs text-red-300/80">
+            {{ t('fileManager.disconnectedHint', '文件操作已禁用') }}
+          </span>
+        </div>
+      </div>
+      <button
+        @click="handleReconnectFromFileManager"
+        class="flex items-center gap-2 px-4 py-1.5 text-sm font-semibold rounded border border-red-500/50 bg-red-500/20 text-red-400 hover:bg-red-500/30 hover:text-red-300 hover:border-red-400 transition-all duration-150"
+        :title="t('fileManager.reconnectTooltip', '重新连接到服务器')"
+      >
+        <i class="fas fa-link text-sm"></i>
+        <span>{{ t('fileManager.reconnect', '重新连接') }}</span>
+      </button>
+    </div>
 
     <!-- File List Container -->
     <div
@@ -1862,7 +1915,7 @@ const handleOpenEditorClick = () => {
         </div>
 
         <!-- File Table -->
-        <table ref="tableRef" class="w-full border-collapse table-fixed border-border rounded" :class="{'pointer-events-none': showExternalDropOverlay}" @contextmenu.prevent>
+        <table ref="tableRef" class="w-full border-collapse table-fixed border-border rounded" :class="{'pointer-events-none': showExternalDropOverlay || !props.wsDeps.isConnected.value}" @contextmenu.prevent>
             <colgroup>
                  <col :style="{ width: `${colWidths.type}px` }">
                 <col :style="{ width: `${colWidths.name}px` }">
@@ -1944,7 +1997,8 @@ const handleOpenEditorClick = () => {
                 :class="{
                     'bg-primary/10': selectedIndex === 0,
                     'outline-dashed outline-2 outline-offset-[-1px] outline-primary': dragOverTarget === '..',
-                    'hover:bg-header/50': dragOverTarget !== '..'
+                    'hover:bg-header/50': dragOverTarget !== '..',
+                    'opacity-60': !props.wsDeps.isConnected.value
                 }"
                 @click="handleItemClick($event, { filename: '..', longname: '..', attrs: { isDirectory: true, isFile: false, isSymbolicLink: false, size: 0, uid: 0, gid: 0, mode: 0, atime: 0, mtime: 0 } })"
                 @contextmenu.prevent.stop="showContextMenu($event, { filename: '..', longname: '..', attrs: { isDirectory: true, isFile: false, isSymbolicLink: false, size: 0, uid: 0, gid: 0, mode: 0, atime: 0, mtime: 0 } })"
@@ -1964,14 +2018,17 @@ const handleOpenEditorClick = () => {
             <!-- File Entries -->
             <tr v-for="(item, index) in filteredFileList"
                 :key="item.filename"
-                :draggable="item.filename !== '..'" @dragstart="handleDragStart(item)" @dragend="handleDragEnd"
+                :draggable="item.filename !== '..' && props.wsDeps.isConnected.value" 
+                @dragstart="handleDragStart(item)" 
+                @dragend="handleDragEnd"
                 @click="handleItemClick($event, item, props.isMobile && isMultiSelectMode)"
                 class="transition-colors duration-150 select-none"
                 :class="[
                     { 'cursor-pointer': item.attrs.isDirectory || item.attrs.isFile },
                     { 'bg-primary text-white': selectedItems.has(item.filename) || (index + (currentSftpManager?.currentPath.value !== '/' ? 1 : 0) === selectedIndex) },
                     { 'hover:bg-header/50': !(selectedItems.has(item.filename) || (index + (currentSftpManager?.currentPath.value !== '/' ? 1 : 0) === selectedIndex)) },
-                    { 'outline-dashed outline-2 outline-offset-[-1px] outline-primary': item.attrs.isDirectory && dragOverTarget === item.filename }
+                    { 'outline-dashed outline-2 outline-offset-[-1px] outline-primary': item.attrs.isDirectory && dragOverTarget === item.filename },
+                    { 'opacity-60': !props.wsDeps.isConnected.value }
                 ]"
                :data-filename="item.filename"
                @contextmenu.prevent.stop="showContextMenu($event, item)"
